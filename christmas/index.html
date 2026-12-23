@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#02040b">
+  <title>星愿圣诞树 · Starry Christmas</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main id="universe">
+    <canvas id="space" aria-hidden="true"></canvas>
+    <canvas id="scene" aria-label="星愿圣诞树，拖动旋转，滚轮或双指缩放，双击切换星空"></canvas>
+    <canvas id="light" aria-hidden="true"></canvas>
+    <div id="memories"></div>
+
+    <header class="hud">
+      <div class="brand">
+        <h1>星愿圣诞树</h1>
+      </div>
+      <div class="tools">
+        <button class="glass round" id="music" aria-label="播放音乐" aria-pressed="false" title="播放音乐"><i data-icon="music"></i></button>
+        <button class="glass round" id="menuBtn" aria-label="更多功能" aria-expanded="false" aria-controls="menu" title="更多功能"><i data-icon="menu"></i></button>
+        <button class="glass round" id="immerse" aria-label="沉浸模式" title="隐藏界面"><i data-icon="expand"></i></button>
+      </div>
+    </header>
+    <button class="glass round" id="restore" aria-label="显示界面" title="显示界面 (Esc)" hidden><i data-icon="collapse"></i></button>
+
+    <section class="hud glass popover" id="menu" aria-label="更多功能" hidden>
+      <div class="group">
+        <span class="label">星光配色</span>
+        <div id="themes">
+          <button aria-label="璀璨香槟金" title="璀璨香槟金" aria-pressed="true"><span></span></button>
+          <button aria-label="梦幻粉紫星云" title="梦幻粉紫星云" aria-pressed="false"><span></span></button>
+          <button aria-label="极光冰蓝" title="极光冰蓝" aria-pressed="false"><span></span></button>
+          <button aria-label="经典圣诞红绿" title="经典圣诞红绿" aria-pressed="false"><span></span></button>
+        </div>
+      </div>
+      <div class="sep"></div>
+      <div class="actions">
+        <button id="wish"><i data-icon="heart"></i>写心愿</button>
+        <button id="photo"><i data-icon="photo"></i>挂照片</button>
+        <button id="firework"><i data-icon="firework"></i>放烟花</button>
+        <button id="tour" aria-pressed="false"><i data-icon="tour"></i>星河巡游</button>
+        <button id="rotate" aria-pressed="true"><i data-icon="orbit"></i>自动旋转</button>
+        <button id="save"><i data-icon="camera"></i>保存图片</button>
+      </div>
+      <div class="hint">拖动旋转 · 滚轮缩放 · 双击/空格聚散 · 长按烟花 · 1-8 风铃</div>
+      <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp" id="file" multiple hidden>
+    </section>
+
+    <footer class="hud">
+      <nav class="glass dock" id="dock" aria-label="星光控制">
+        <div class="modes" id="shapes" role="group" aria-label="形态切换">
+          <button class="seg" data-shape="0" aria-pressed="true">圣诞树</button>
+          <button class="seg" data-shape="1" aria-pressed="false">爱心</button>
+          <button class="seg" data-shape="2" aria-pressed="false">雪花</button>
+          <button class="seg" id="scatter" aria-pressed="false">星空</button>
+        </div>
+        <div class="divider"></div>
+        <div class="track">
+          <output for="morph" id="percent">0%</output>
+          <input id="morph" type="range" aria-label="散开程度" min="0" max="100" step="0.1" value="0">
+        </div>
+      </nav>
+    </footer>
+    <div id="toast" role="status"></div>
+  </main>
+  <dialog class="glass" aria-labelledby="heading">
+    <button id="close" aria-label="关闭"><i data-icon="close"></i></button>
+    <i id="symbol" data-icon="heart"></i>
+    <h2 id="heading">写下心愿</h2>
+    <form>
+      <textarea maxlength="88" rows="4" placeholder="愿这个圣诞夜…" aria-label="心愿内容" required></textarea>
+      <output id="count">0 / 88</output>
+      <button type="submit" class="gold"><i data-icon="stars"></i>挂上心愿</button>
+    </form>
+    <div id="preview" hidden></div>
+  </dialog>
+</body>
+</html>
