@@ -54,6 +54,7 @@ h1 { color:rgba(255,237,202,.88); text-shadow:0 0 16px rgba(255,196,112,.28) }
 
 .popover {
   position:absolute; top:calc(var(--top) + 48px); right:var(--edge);
+  max-height:calc(100dvh - var(--top) - 64px); overflow:auto;
   width:min(262px,calc(100vw - 2*var(--edge))); padding:14px; border-radius:20px;
   display:grid; gap:12px; z-index:20;
   background:linear-gradient(145deg,rgba(22,29,46,.86),rgba(9,14,28,.84));
@@ -85,6 +86,8 @@ h1 { color:rgba(255,237,202,.88); text-shadow:0 0 16px rgba(255,196,112,.28) }
   color:var(--gold); background:rgba(255,214,132,.14); border-color:rgba(255,220,148,.4);
 }
 .hint { font-size:11px; color:#8f9ab5; line-height:1.55; text-align:center; padding-top:2px }
+.manage { display:block; text-align:center; font-size:14px; padding:6px; color:#c4cbe0; text-decoration:none }
+.manage:hover,.manage:focus-visible { color:var(--gold) }
 
 footer { position:absolute; bottom:var(--bottom); left:0; width:100%; display:flex; justify-content:center; padding:0 14px }
 .dock {

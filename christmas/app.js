@@ -816,15 +816,27 @@ form.onsubmit=async event=>{
     $('form button span').textContent='公开挂上心愿';
   }
 };
-async function preparePhoto(file) {
-  if(!/^image\/(jpeg|png|webp|gif|bmp|avif)$/i.test(file.type)) throw Error();
+async function decodePhoto(file) {
+  const heif=/^image\/hei[cf](-sequence)?$/i.test(file.type) || /\.(heic|heif|hif)$/i.test(file.name)
+    || /^(heic|heix|hevc|hevx|mif1|msf1)$/.test(await file.slice(8,12).text());
+  if(!heif && !/^image\/(jpeg|png|webp|gif|bmp|avif)$/i.test(file.type)) throw Error();
   const url=URL.createObjectURL(file);
+  try { return await loadImage(url); }
+  catch(error) {
+    if(!heif) throw error;
+    notify('正在转换 HEIC 照片…');
+    const {heicTo}=await import('./vendor/heic-to.js');
+    return await heicTo({blob:file,type:'bitmap'});
+  } finally { URL.revokeObjectURL(url); }
+}
+async function preparePhoto(file) {
+  const img=await decodePhoto(file);
   try {
-    const img=await loadImage(url);
+    const width=img.naturalWidth||img.width, height=img.naturalHeight||img.height;
     // Re-encode pixels only, leaving filenames and camera metadata on the device.
     for(const side of [1280,960,640]) {
-      const ratio=min(1,side/max(img.naturalWidth,img.naturalHeight));
-      const canvas=createCanvas(max(1,Math.round(img.naturalWidth*ratio)),max(1,Math.round(img.naturalHeight*ratio)));
+      const ratio=min(1,side/max(width,height));
+      const canvas=createCanvas(max(1,Math.round(width*ratio)),max(1,Math.round(height*ratio)));
       const ctx=canvas.getContext('2d');
       ctx.fillStyle='#fff';
       ctx.fillRect(0,0,canvas.width,canvas.height);
@@ -833,7 +845,7 @@ async function preparePhoto(file) {
       if(blob && blob.size<=524288) return blob;
     }
     throw Error();
-  } finally { URL.revokeObjectURL(url); }
+  } finally { img.close?.(); }
 }
 $('#file').onchange=async event=>{
   const files=Array.from(event.target.files);
@@ -845,7 +857,7 @@ $('#file').onchange=async event=>{
       notify('正在上传照片 '+(i+1)+' / '+files.length);
       let photo;
       try { photo=await preparePhoto(file); }
-      catch { alert('第 '+(i+1)+' 张照片无法读取，请换一张图片。'); continue; }
+      catch { alert('第 '+(i+1)+' 张照片无法读取，请重试或选择 JPEG 版本。'); continue; }
       try { await publishCard({photo}); }
       catch(error) { alert(uploadError(error)); break; }
     }
