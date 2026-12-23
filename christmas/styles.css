@@ -27,8 +27,8 @@ i svg { width:18px; height:18px }
 #scene:active { cursor:grabbing }
 #light,#memories,header,footer { pointer-events:none }
 #memories { isolation:isolate }
-#memories button { position:absolute; pointer-events:auto; border-radius:9px; transition:none; will-change:transform }
-#memories canvas { display:block; width:100%; border-radius:8px; box-shadow:0 0 15px #ffcf8066,0 0 3px #ffda8e; transition:transform .2s }
+#memories button { position:absolute; top:0; left:0; width:100px; pointer-events:auto; border-radius:9px; transition:none; will-change:transform }
+#memories canvas { display:block; width:100%; border-radius:8px; box-shadow:0 0 15px var(--card-glow),0 0 3px var(--card-edge); transition:transform .2s }
 #memories button:hover canvas { transform:scale(1.08) }
 .glass {
   background:linear-gradient(135deg,rgba(24,31,49,.62),rgba(9,14,28,.58));

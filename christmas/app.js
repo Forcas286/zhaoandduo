@@ -56,8 +56,10 @@ const palettes = [
 ];
 const rgb = hex => [1,3,5].map(i => parseInt(hex.slice(i,i+2),16));
 let theme=0, colors=palettes[0], W,H,dpr,cx,cy,scale,unit;
-let time=0, morph=0, transition=null, auto=true, immersive=false;
-let currentShape=0, fromShape=0, toShape=0, shapeMix=1, shapeTransition=null;
+let time=0, morph=0, morphLead=0, morphTarget=0, manualMorph=false, auto=true, immersive=false;
+let currentShape=0, shapeCurl=0;
+// Keep all three weights live so changing direction never snaps to an endpoint.
+const weights=[1,0,0], leads=[1,0,0];
 let beatPulse=0, waveY=-2, wavePower=0, tourActive=false, tourClock=0, tourStep=0;
 let yaw=0, pitch=.065, zoom=1, targetZoom=1, spin=0, tilt=0;
 const mouse={x:0,y:0,amount:0,active:false};
@@ -188,28 +190,26 @@ for(let i=0;i<shapeCount;i++) {
   starPos[p3]=vertices[o+3]; starPos[p3+1]=vertices[o+4]; starPos[p3+2]=vertices[o+5];
   propsData[p4]=vertices[o+6]; propsData[p4+1]=vertices[o+7]; propsData[p4+2]=vertices[o+8]; propsData[p4+3]=vertices[o+9];
 }
-const shapeArrays=[treePos,heartPos,snowPos];
 for(const g of glints) g.shapes=[g.home,heartPoint(shapeRand),snowPoint(shapeRand)];
 for(const j of jewels) j.shapes=[j.home,heartPoint(shapeRand),snowPoint(shapeRand)];
 vertices.length=0;
 const vertexShader = `
-attribute vec3 home, target, star;
+attribute vec3 tree, heart, snow, star;
 attribute vec4 props;
 uniform vec3 palette[6];
 uniform vec4 view;
 uniform vec2 camera, wave;
 uniform vec3 pointer;
-uniform float scale, unit, time, morph, shapeMix, pulse;
+uniform vec3 weights;
+uniform float scale, unit, time, morph, shapeCurl, pulse;
 varying mediump vec3 color;
 void main(){
   float seed=props.w;
-  float sf=smoothstep(.26*seed,.74+.26*seed,shapeMix);
-  float scurl=sin(sf*3.14159);
-  vec3 sculpted=mix(home,target,sf);
-  float sa=scurl*(1.15+1.15*seed);
+  vec3 sculpted=tree*weights.x+heart*weights.y+snow*weights.z;
+  float sa=shapeCurl*(1.15+1.15*seed);
   sculpted=vec3(
     sculpted.x*cos(sa)+sculpted.z*sin(sa),
-    sculpted.y+scurl*.16*sin(seed*23.+sf*6.),
+    sculpted.y+shapeCurl*.16*sin(seed*23.+weights.y*3.+weights.z*6.),
     sculpted.z*cos(sa)-sculpted.x*sin(sa)
   );
   float f=smoothstep(.30*seed,.70+.30*seed,morph);
@@ -217,7 +217,8 @@ void main(){
   vec3 p=mix(sculpted,star,f);
   p.x+=curl*(seed-.5)*.65;
   p.y+=curl*.25*sin(seed*19.+f*5.);
-  float waveGlow=wave.y*exp(-pow((p.y-wave.x)*4.8,2.));
+  float waveDistance=(p.y-wave.x)*4.8;
+  float waveGlow=wave.y*exp(-waveDistance*waveDistance);
   p*=1.+pulse*.042+waveGlow*.05;
   float a=camera.x+curl*(1.6+1.5*seed+sculpted.y*.55);
   float x=p.x*cos(a)+p.z*sin(a);
@@ -266,27 +267,23 @@ function webGLRenderer(gl) {
   if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
   const makeBuf=arr=>{const b=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.bufferData(gl.ARRAY_BUFFER,arr,gl.STATIC_DRAW); return b;};
-  const shapeBufs=shapeArrays.map(makeBuf);
-  const starBuf=makeBuf(starPos), propsBuf=makeBuf(propsData);
-  const locHome=gl.getAttribLocation(program,'home');
-  const locTarget=gl.getAttribLocation(program,'target');
-  const locStar=gl.getAttribLocation(program,'star');
-  const locProps=gl.getAttribLocation(program,'props');
-  for(const loc of [locHome,locTarget,locStar,locProps]) gl.enableVertexAttribArray(loc);
-  gl.bindBuffer(gl.ARRAY_BUFFER,starBuf); gl.vertexAttribPointer(locStar,3,gl.FLOAT,false,0,0);
-  gl.bindBuffer(gl.ARRAY_BUFFER,propsBuf); gl.vertexAttribPointer(locProps,4,gl.FLOAT,false,0,0);
+  for(const [name,data] of Object.entries({tree:treePos,heart:heartPos,snow:snowPos,star:starPos,props:propsData})) {
+    const loc=gl.getAttribLocation(program,name);
+    makeBuf(data);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc,name==='props'?4:3,gl.FLOAT,false,0,0);
+  }
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE,gl.ONE);
   const u={};
-  for(const key of ['view','camera','wave','pointer','scale','unit','time','morph','shapeMix','pulse','palette']) {
+  for(const key of ['view','camera','wave','pointer','scale','unit','time','morph','weights','shapeCurl','pulse','palette']) {
     u[key]=gl.getUniformLocation(program,key);
   }
   const linear=palettes.map(p=>new Float32Array(p.flatMap(rgb).map(n=>n/255)));
   return () => {
     gl.viewport(0,0,scene.width,scene.height);
     gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.bindBuffer(gl.ARRAY_BUFFER,shapeBufs[fromShape]); gl.vertexAttribPointer(locHome,3,gl.FLOAT,false,0,0);
-    gl.bindBuffer(gl.ARRAY_BUFFER,shapeBufs[toShape]); gl.vertexAttribPointer(locTarget,3,gl.FLOAT,false,0,0);
+    gl.uniform3f(u.weights,weights[0],weights[1],weights[2]);
     gl.uniform4f(u.view,W,H,cx,cy);
     gl.uniform2f(u.camera,yaw,pitch);
     gl.uniform2f(u.wave,waveY,wavePower);
@@ -295,7 +292,7 @@ function webGLRenderer(gl) {
     gl.uniform1f(u.unit,unit*dpr);
     gl.uniform1f(u.time,time);
     gl.uniform1f(u.morph,morph);
-    gl.uniform1f(u.shapeMix,shapeMix);
+    gl.uniform1f(u.shapeCurl,shapeCurl);
     gl.uniform1f(u.pulse,beatPulse);
     gl.uniform3fv(u.palette,linear[theme]);
     gl.drawArrays(gl.POINTS,0,shapeCount);
@@ -313,13 +310,15 @@ function project(out,x,y,z,a=yaw) {
   out.y=cy-(y*cp-front*sp)*scale*out.depth;
   return out;
 }
-function blendShape(x0,y0,z0,x1,y1,z1,seed) {
-  if(fromShape===toShape || shapeMix>=1) return [x1,y1,z1];
-  if(shapeMix<=0) return [x0,y0,z0];
-  const sf=smooth(clamp((shapeMix-.26*seed)/.74,0,1));
-  const scurl=sin(sf*PI), sa=scurl*(1.15+1.15*seed), cs=cos(sa), sn=sin(sa);
-  const bx=mix(x0,x1,sf), by=mix(y0,y1,sf)+scurl*.16*sin(seed*23+sf*6), bz=mix(z0,z1,sf);
-  return [bx*cs+bz*sn, by, bz*cs-bx*sn];
+function blendShape(out,tree,heart,snow,i,star,seed) {
+  const a=weights[0], b=weights[1], c=weights[2];
+  const x=tree[i]*a+heart[i]*b+snow[i]*c;
+  const y=tree[i+1]*a+heart[i+1]*b+snow[i+1]*c;
+  const z=tree[i+2]*a+heart[i+2]*b+snow[i+2]*c;
+  if(!shapeCurl) return transform(out,x,y,z,star[i],star[i+1],star[i+2],seed);
+  const angle=shapeCurl*(1.15+1.15*seed), cs=cos(angle), sn=sin(angle);
+  return transform(out,x*cs+z*sn,y+shapeCurl*.16*sin(seed*23+b*3+c*6),z*cs-x*sn,
+    star[i],star[i+1],star[i+2],seed);
 }
 function transform(out,x,y,z,X,Y,Z,seed) {
   const f=smooth(clamp((morph-.3*seed)/.7,0,1));
@@ -345,16 +344,11 @@ function transform(out,x,y,z,X,Y,Z,seed) {
   return out;
 }
 function locate(obj) {
-  const a=obj.shapes?obj.shapes[fromShape]:obj.home;
-  const b=obj.shapes?obj.shapes[toShape]:obj.home;
-  const [sx,sy2,sz]=blendShape(a[0],a[1],a[2],b[0],b[1],b[2],obj.seed);
-  return transform({},sx,sy2,sz,...obj.star,obj.seed);
+  const s=obj.shapes;
+  return blendShape(obj.projection??={},s[0],s[1],s[2],0,obj.star,obj.seed);
 }
 function treePresence() {
-  if(fromShape===0 && toShape===0) return 1;
-  if(fromShape===0) return 1-smooth(shapeMix);
-  if(toShape===0) return smooth(shapeMix);
-  return 0;
+  return weights[0];
 }
 const lighting = p => mix(.25+.75*smooth(clamp((p.z+.48)/.73,0,1)),.83,p.f);
 function glow(ctx,x,y,r,color,alpha) {
@@ -385,23 +379,30 @@ function sprite(tint) {
 const sprites=palettes.map(p=>p.map(sprite));
 function canvasRenderer() {
   const ctx=scene.getContext('2d'), p={};
+  // Keep a stable sample on software renderers, including during rapid input.
+  // Calibrate once to avoid changing particle density while the user drags.
+  let stride=0;
   return () => {
     ctx.setTransform(dpr,0,0,dpr,0,0);
     ctx.clearRect(0,0,W,H);
     ctx.globalCompositeOperation='lighter';
     const set=sprites[theme];
-    const arrA=shapeArrays[fromShape], arrB=shapeArrays[toShape];
-    for(let i=0;i<shapeCount;i++) {
+    const step=stride||5, start=stride?0:performance.now();
+    const spread=pow(step,.32), intensity=pow(step,.36);
+    for(let n=0;n<shapeCount;n+=step) {
+      // Vary the sample inside each group so regular ribbon patterns survive.
+      const i=n+((Math.imul(n,2654435761)>>>16)%step);
+      if(i>=shapeCount) break;
       const p3=i*3, p4=i*4, seed=propsData[p4+3];
-      const [sx,sy2,sz]=blendShape(arrA[p3],arrA[p3+1],arrA[p3+2],arrB[p3],arrB[p3+1],arrB[p3+2],seed);
-      transform(p,sx,sy2,sz,starPos[p3],starPos[p3+1],starPos[p3+2],seed);
+      blendShape(p,treePos,heartPos,snowPos,p3,starPos,seed);
       if(p.x<-20 || p.y<-20 || p.x>W+20 || p.y>H+20) continue;
       const twinkle=.79+.21*sin(time*(1.2+seed*2.7)+seed*142);
       const size=propsData[p4]*unit*p.depth*(.85+.15*twinkle)*(1+.38*p.touch)*(1+beatPulse*.16);
-      const r=max(1/dpr,size*2.5);
-      ctx.globalAlpha=min(1,propsData[p4+1]*twinkle*lighting(p)*(1+p.touch)*(1+beatPulse*.34)*min(1,size*1.5));
+      const r=max(1/dpr,size*2.5*spread);
+      ctx.globalAlpha=min(1,intensity*propsData[p4+1]*twinkle*lighting(p)*(1+p.touch)*(1+beatPulse*.34)*min(1,size*1.5));
       ctx.drawImage(set[propsData[p4+2]],p.x-r,p.y-r,2*r,2*r);
     }
+    if(!stride) stride=clamp(Math.round((performance.now()-start)*step/10),1,10);
   };
 }
 function useFallback() {
@@ -863,23 +864,40 @@ $('#file').onchange=async event=>{
     }
   } finally { $('#photo').disabled=false; }
 };
-function addCard(card) {
-  const canvas=createCanvas(300,218), c=canvas.getContext('2d');
-  c.fillStyle='#ffe4a9'; c.fillRect(0,0,300,218);
+const cardBackgrounds=[
+  ['#4d3b38','#201d31','#2a354e'],
+  ['#58315b','#291b42','#422766'],
+  ['#16465d','#102437','#1e4660'],
+  ['#63232e','#2a1925','#0a4137']
+];
+function paintCard(card,canvas) {
+  const c=canvas.getContext('2d');
+  c.fillStyle=colors[2]; c.fillRect(0,0,300,218);
   if(card.image) {
     const img=card.image, s=max(286/img.width,204/img.height);
     c.drawImage(img,(img.width-286/s)/2,(img.height-204/s)/2,286/s,204/s,7,7,286,204);
   } else {
     const bg=c.createLinearGradient(0,0,300,218);
-    bg.addColorStop(0,'#4d3b38'); bg.addColorStop(.52,'#201d31'); bg.addColorStop(1,'#2a354e');
+    const [start,middle,end]=cardBackgrounds[theme];
+    bg.addColorStop(0,start); bg.addColorStop(.52,middle); bg.addColorStop(1,end);
     c.fillStyle=bg; c.fillRect(4,4,292,210);
-    sparkle(c,150,40,22,'#ffdc8b',1);
-    c.fillStyle='#ffedce'; c.font='34px "SimSun",serif'; c.textAlign='center';
+    sparkle(c,150,40,22,colors[2],1);
+    c.fillStyle=colors[3]; c.font='34px "SimSun",serif'; c.textAlign='center';
     const chars=Array.from(card.text.replace(/\s+/g,' '));
     const lines=[chars.slice(0,7).join(''),chars.slice(7,14).join('')+(chars.length>14?'…':'')];
     c.fillText(lines[0],150,lines[1]?113:133,260);
     c.fillText(lines[1],150,165,260);
   }
+}
+function refreshCardColors() {
+  const memories=$('#memories');
+  memories.style.setProperty('--card-glow',colors[2]+'77');
+  memories.style.setProperty('--card-edge',colors[2]);
+  for(const card of cards) paintCard(card,card.canvas);
+}
+function addCard(card) {
+  const canvas=createCanvas(300,218);
+  paintCard(card,canvas);
   const el=document.createElement('button');
   el.setAttribute('aria-label',card.text||'预览相片');
   el.append(canvas);
@@ -906,11 +924,12 @@ function positionCards() {
     const angle=.094*sin(bob);
     const x=p.x+cos(bob)*morph*15, y=p.y+sin(bob)*(4+morph*10);
     const opacity=mix(.53+.47*smooth(clamp((p.z+.35)/.52,0,1)),1,morph);
-    Object.assign(card,{width,height,x,y,angle,opacity,z:p.z});
-    Object.assign(card.el.style,{
-      width:width+'px',height:height+'px',opacity,zIndex:Math.round(100+p.z*20),
-      transform:'translate('+(x-width/2)+'px,'+(y-height/2)+'px) rotate('+angle+'rad)'
-    });
+    card.width=width; card.height=height; card.x=x; card.y=y;
+    card.angle=angle; card.opacity=opacity; card.z=p.z;
+    const style=card.el.style;
+    style.opacity=opacity.toFixed(3);
+    style.zIndex=Math.round(100+p.z*20);
+    style.transform='translate3d('+x+'px,'+y+'px,0) translate(-50%,-50%) rotate('+angle+'rad) scale('+width/100+')';
   }
 }
 
@@ -1082,9 +1101,9 @@ function savePicture() {
   for(const card of [...cards].sort((a,b)=>a.z-b.z)) {
     const {width,height,x,y,angle,opacity,canvas}=card;
     c.save(); c.translate(x,y); c.rotate(angle); c.globalAlpha=opacity;
-    c.shadowBlur=16*dpr; c.shadowColor='#ffcc73';
+    c.shadowBlur=16*dpr; c.shadowColor=colors[2];
     c.beginPath(); c.roundRect(-width/2,-height/2,width,height,8);
-    c.fillStyle='#ffe3ac'; c.fill(); c.clip();
+    c.fillStyle=colors[2]; c.fill(); c.clip();
     c.drawImage(canvas,-width/2,-height/2,width,height); c.restore();
   }
   output.toBlob(blob=>{
@@ -1176,14 +1195,19 @@ function playNotes() {
     beat++; nextNote+=.395;
   }
 }
+let swooshBuffer, lastSwoosh=-1;
 function swoosh(out) {
   if(!playing || !audio) return;
   const t=audio.currentTime;
-  const sound=audio.createBuffer(1,Math.ceil(audio.sampleRate*1.9),audio.sampleRate);
-  const samples=sound.getChannelData(0);
-  for(let i=0;i<samples.length;i++) samples[i]=Math.random()*2-1;
+  if(t-lastSwoosh<.25) return;
+  lastSwoosh=t;
+  if(!swooshBuffer) {
+    swooshBuffer=audio.createBuffer(1,Math.ceil(audio.sampleRate*1.9),audio.sampleRate);
+    const samples=swooshBuffer.getChannelData(0);
+    for(let i=0;i<samples.length;i++) samples[i]=Math.random()*2-1;
+  }
   const source=audio.createBufferSource(), filter=audio.createBiquadFilter(), gain=audio.createGain();
-  source.buffer=sound;
+  source.buffer=swooshBuffer;
   filter.type='bandpass'; filter.Q.value=.75;
   filter.frequency.setValueAtTime(out?380:2300,t);
   filter.frequency.exponentialRampToValueAtTime(out?2400:360,t+1.8);
@@ -1220,24 +1244,16 @@ menuBtn.onclick=event=>{ event.stopPropagation(); setMenu(menu.hidden); };
 const shapeNames=['圣诞树','星光爱心','冰晶雪花'];
 const shapeButtons=Array.from(document.querySelectorAll('#shapes button[data-shape]'));
 function syncModeButtons() {
-  const scattered=transition ? transition.to===1 : morph>=.85;
+  const scattered=morphTarget>=.85;
   shapeButtons.forEach((btn,i)=>btn.setAttribute('aria-pressed',!scattered && i===currentShape));
   $('#scatter').setAttribute('aria-pressed',scattered);
 }
 function setShape(next,quiet=false) {
-  if(next===currentShape && (!shapeTransition || shapeTransition.to===next)) {
-    if(morph>.05) go(0);
-    syncModeButtons();
-    return;
-  }
-  fromShape=toShape;
-  toShape=next;
+  const changed=next!==currentShape;
   currentShape=next;
-  shapeMix=0;
-  shapeTransition={start:performance.now(),duration:1850,to:next};
-  if(morph>.15) go(0);
-  syncModeButtons();
-  waveY=-1.15; wavePower=.85;
+  go(0);
+  if(!changed) return;
+  if(!wavePower) { waveY=-1.65; wavePower=.85; }
   if(!quiet) notify('已切换为「'+shapeNames[next]+'」');
 }
 shapeButtons.forEach(btn=>{
@@ -1271,29 +1287,35 @@ $('#wish').onclick=()=>{ setMenu(false); showDialog(); };
 $('#photo').onclick=()=>{ setMenu(false); $('#file').click(); };
 $('#save').onclick=()=>{ setMenu(false); savePicture(); };
 
-const slider=$('#morph'), track=$('.track');
-function setMorph(value) {
-  morph=value;
-  slider.value=(value*100).toFixed(1);
-  $('#percent').textContent=Math.round(value*100)+'%';
-  track.style.setProperty('--progress',value*100+'%');
-  syncModeButtons();
+const slider=$('#morph'), track=$('.track'), percent=$('#percent');
+function showProgress(value) {
+  const progress=(value*100).toFixed(1);
+  if(!manualMorph) slider.value=progress;
+  const label=Math.round(value*100)+'%';
+  if(percent.textContent!==label) percent.textContent=label;
+  track.style.setProperty('--progress',progress+'%');
 }
 function go(to) {
-  if(to===transition?.to || (!transition && morph===to)) { syncModeButtons(); return; }
-  transition={from:morph,to,start:performance.now(),duration:2400*pow(abs(to-morph),.64)};
-  track.classList.add('moving');
+  const changed=morphTarget!==to;
+  morphTarget=to;
+  manualMorph=false;
+  track.classList.toggle('moving',morph!==to || morphLead!==to);
+  showProgress(morph);
   syncModeButtons();
-  swoosh(to===1);
+  if(changed) swoosh(to===1);
 }
-function toggleMorph() { go(transition?1-transition.to:morph<.5?1:0); }
+function toggleMorph() { go(morphTarget<.5?1:0); }
 $('#scatter').onclick=()=>{ if(tourActive) setTour(false,true); go(1); };
-slider.onpointerdown=()=>{transition=null; track.classList.remove('moving');};
-slider.oninput=()=>{
-  transition=null;
+function dragMorph() {
+  if(tourActive) setTour(false,true);
+  const wasScattered=morphTarget>=.85;
+  manualMorph=true;
+  morphTarget=slider.valueAsNumber/100;
   track.classList.remove('moving');
-  setMorph(Number(slider.value)/100);
-};
+  showProgress(morphTarget);
+  if(wasScattered!==(morphTarget>=.85)) syncModeButtons();
+}
+slider.onpointerdown=slider.oninput=dragMorph;
 $('#rotate').onclick=()=>{
   auto=!auto;
   $('#rotate').setAttribute('aria-pressed',auto);
@@ -1303,6 +1325,7 @@ const swatches=Array.from(document.querySelectorAll('#themes button'));
 swatches.forEach((button,i)=>{
   button.onclick=()=>{
     theme=i; colors=palettes[i];
+    refreshCardColors();
     swatches.forEach((el,j)=>el.setAttribute('aria-pressed',i===j));
     notify(button.getAttribute('aria-label'));
   };
@@ -1409,21 +1432,39 @@ stage.addEventListener('dblclick',event=>{
   if(event.target===scene && performance.now()-lastDouble>450) toggleMorph();
 });
 
+// Two cascaded exponential filters, integrated exactly for each frame interval.
+// Retargeting keeps both the current position and the ongoing motion.
+function advanceMotion(dt) {
+  if(weights[currentShape]!==1 || leads[currentShape]!==1) {
+    const step=6.5*dt, decay=exp(-step);
+    for(let i=0;i<3;i++) {
+      const target=Number(i===currentShape), offset=leads[i]-target;
+      weights[i]=target+(weights[i]-target+step*offset)*decay;
+      leads[i]=target+offset*decay;
+    }
+    if(weights[currentShape]>.99995 && leads[currentShape]>.99995) {
+      weights.fill(0); leads.fill(0);
+      weights[currentShape]=leads[currentShape]=1;
+    }
+    const [a,b,c]=weights;
+    shapeCurl=3*(a*b+b*c+c*a);
+  }
+  if(morph===morphTarget && morphLead===morphTarget) return;
+  const rate=manualMorph ? min(36,7/max(.01,abs(morphTarget-morph))) : 4.8;
+  const step=dt*rate, decay=exp(-step), offset=morphLead-morphTarget;
+  morph=morphTarget+(morph-morphTarget+step*offset)*decay;
+  morphLead=morphTarget+offset*decay;
+  if(abs(morphTarget-morph)<.0001 && abs(morphTarget-morphLead)<.0001) {
+    morph=morphLead=morphTarget;
+    track.classList.remove('moving');
+  }
+  if(!manualMorph) showProgress(morph);
+}
 let last=performance.now();
 function frame(now) {
-  const dt=min(.08,(now-last)*.001);
+  const dt=clamp((now-last)*.001,0,.08);
   last=now; time+=dt;
-  if(transition) {
-    const {from,to,start,duration}=transition;
-    const f=clamp((now-start)/duration,0,1);
-    setMorph(f===1?to:mix(from,to,f));
-    if(f===1) {transition=null; track.classList.remove('moving');}
-  }
-  if(shapeTransition) {
-    const f=clamp((now-shapeTransition.start)/shapeTransition.duration,0,1);
-    shapeMix=f;
-    if(f===1) { fromShape=toShape; shapeTransition=null; }
-  }
+  advanceMotion(min(.04,dt));
   if(analyser && audio && audio.state==='running') {
     analyser.getByteFrequencyData(freqBins);
     let sum=0;
@@ -1473,6 +1514,7 @@ function frame(now) {
 window.addEventListener('resize',resize);
 if(window.ResizeObserver) new ResizeObserver(()=>{ if(stage.clientWidth!==W || stage.clientHeight!==H) resize(); }).observe(stage);
 resize();
+refreshCardColors();
 syncCards();
 setInterval(syncCards,15000);
 window.addEventListener('online',syncCards);
