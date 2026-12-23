@@ -130,6 +130,10 @@ dialog::backdrop { background:#00051699; backdrop-filter:blur(6px) }
 #symbol svg { margin:0 auto; width:26px; height:26px }
 h2 { font-size:21px; margin:8px 0 18px }
 form { position:relative }
+.wish-note { margin:-8px 0 14px; font-size:13px; color:#bdc5d9 }
+#removeCard { margin-top:18px; padding:9px 16px; border-radius:12px; color:#ffbcb7; background:#ffbcb710 }
+#removeCard:hover { background:#ffbcb720 }
+button:disabled { opacity:.65; cursor:wait }
 textarea { resize:none; display:block; border-radius:14px; padding:14px 14px 30px; width:100%; border:1px solid #ffffff28; background:#04091799; font-size:15px; outline:none; color:white }
 textarea:focus { border-color:#edca88a3 }
 #count { position:absolute; right:12px; bottom:70px; font-size:12px; color:#acb2c8 }

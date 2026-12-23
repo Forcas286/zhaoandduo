@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#02040b">
   <title>星愿圣诞树 · Starry Christmas</title>
-  <link rel="stylesheet" href="styles.css">
-  <script src="app.js" defer></script>
+  <link rel="stylesheet" href="styles.css?v=2">
+  <script src="app.js?v=2" defer></script>
 </head>
 <body>
   <main id="universe">
@@ -72,11 +72,13 @@
     <i id="symbol" data-icon="heart"></i>
     <h2 id="heading">写下心愿</h2>
     <form>
+      <p class="wish-note">挂上后，所有打开链接的人都能看到</p>
       <textarea maxlength="88" rows="4" placeholder="愿这个圣诞夜…" aria-label="心愿内容" required></textarea>
       <output id="count">0 / 88</output>
-      <button type="submit" class="gold"><i data-icon="stars"></i>挂上心愿</button>
+      <button type="submit" class="gold"><i data-icon="stars"></i><span>公开挂上心愿</span></button>
     </form>
     <div id="preview" hidden></div>
+    <button type="button" id="removeCard" hidden>删除卡片</button>
   </dialog>
 </body>
 </html>

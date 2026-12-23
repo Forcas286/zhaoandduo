@@ -303,7 +303,7 @@ function webGLRenderer(gl) {
 }
 
 // CPU projection mirrors the vertex shader for the fallback and foreground details.
-let sy,cyaw,sp,cp;
+let sy=sin(yaw),cyaw=cos(yaw),sp=sin(pitch),cp=cos(pitch);
 function project(out,x,y,z,a=yaw) {
   const s=a===yaw?sy:sin(a), c=a===yaw?cyaw:cos(a);
   const side=x*c+z*s, front=z*c-x*s;
@@ -673,7 +673,103 @@ function topper() {
 }
 
 const cards=[];
+let nextCardSlot=0;
 const modal=$('dialog'), form=$('form'), wishText=$('textarea'), preview=$('#preview');
+const api='https://starry-tree-zhaoandduo.crispburr512.chatgpt.site';
+const removeButton=$('#removeCard'), submit=$('form button');
+const keyName=id=>'starry-christmas.remove.'+id;
+let syncing=false, revision=0, disconnected=false, selected=null;
+
+async function request(path,body) {
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),20000);
+  try {
+    const response=await fetch(api+path,{
+      method:body?'POST':'GET',body,credentials:'omit',cache:'no-store',signal:controller.signal
+    });
+    if(!response.ok) throw Object.assign(Error('Sync failed'),{status:response.status});
+    return await response.json();
+  } finally { clearTimeout(timer); }
+}
+function loadImage(src) {
+  const image=new Image();
+  image.crossOrigin='anonymous';
+  image.alt='星光相片';
+  image.src=src;
+  return image.decode().then(()=>image);
+}
+function detachCard(card) {
+  const index=cards.indexOf(card);
+  if(index<0) return;
+  if(selected===card) modal.close();
+  card.el.remove();
+  cards.splice(index,1);
+  try { localStorage.removeItem(keyName(card.id)); } catch {}
+}
+async function syncCards() {
+  if(syncing || document.hidden) return;
+  syncing=true;
+  const start=revision;
+  try {
+    const list=await request('/cards');
+    if(start!==revision || !Array.isArray(list)) return;
+    if(disconnected) notify('已重新连接圣诞树');
+    disconnected=false;
+    const ids=new Set(list.map(row=>row.id));
+    for(const card of [...cards]) if(!ids.has(card.id)) detachCard(card);
+    for(const {id,text} of list) {
+      if(start!==revision) break;
+      if(cards.some(card=>card.id===id)) continue;
+      let image,key;
+      if(text===null) {
+        try { image=await loadImage(api+'/photo/'+id); }
+        catch { continue; }
+        if(start!==revision) break;
+      }
+      try { key=localStorage.getItem(keyName(id)); } catch {}
+      addCard({id,text,image,key});
+    }
+  } catch {
+    if(!disconnected) notify('暂时无法同步，稍后自动重试');
+    disconnected=true;
+  } finally { syncing=false; }
+}
+async function publishCard({text,photo}) {
+  const data=new FormData();
+  let image;
+  if(photo) {
+    const url=URL.createObjectURL(photo);
+    try { image=await loadImage(url); } finally { URL.revokeObjectURL(url); }
+    data.set('photo',photo,'star.jpg');
+  } else data.set('text',text);
+  const {id,key}=await request('/cards',data);
+  if(!id || !key) throw Error('Missing card');
+  revision++;
+  let remembered=true;
+  try { localStorage.setItem(keyName(id),key); } catch { remembered=false; }
+  // A simultaneous refresh may have seen the new card before the POST returned.
+  const card=cards.find(c=>c.id===id) || addCard({id,text,image,key});
+  card.key=key;
+  notify(remembered?'已公开挂在圣诞树上':'已公开，仅本次可删除');
+  return card;
+}
+async function deleteCard(card) {
+  if(!confirm('确定从所有设备上删除这张卡片吗？')) return;
+  removeButton.disabled=true;
+  const data=new FormData();
+  data.set('id',card.id);
+  data.set('key',card.key);
+  try {
+    await request('/remove',data);
+    revision++;
+    detachCard(card);
+    notify('卡片已删除');
+  } catch { alert('删除失败，请刷新后重试。'); }
+  finally { removeButton.disabled=false; }
+}
+function uploadError(error) {
+  return error.status===429?'上传过于频繁或树上已挂满，请稍后再试或删除自己的旧卡片。':'未能确认发布结果，请检查网络并刷新查看。';
+}
 let toastTimer;
 function notify(text) {
   const el=$('#toast');
@@ -684,6 +780,10 @@ function notify(text) {
 function showDialog(card) {
   form.hidden=!!card;
   preview.hidden=!card;
+  selected=card;
+  removeButton.hidden=!card?.key;
+  removeButton.textContent=card?.image?'删除照片':'删除心愿';
+  removeButton.onclick=card?.key ? ()=>deleteCard(card) : null;
   preview.replaceChildren();
   icon($('#symbol'),card?.image?'photo':'heart');
   $('#heading').textContent=card?(card.image?'星光相片':'星光心愿'):'写下心愿';
@@ -697,39 +797,60 @@ modal.addEventListener('click',event=>{
   const box=modal.getBoundingClientRect();
   if(event.clientX<box.left || event.clientX>box.right || event.clientY<box.top || event.clientY>box.bottom) modal.close();
 });
-$('#wish').onclick=()=>showDialog();
 wishText.oninput=()=>$('#count').textContent=wishText.value.length+' / 88';
-form.onsubmit=event=>{
+form.onsubmit=async event=>{
   event.preventDefault();
+  if(submit.disabled) return;
   const text=wishText.value.trim();
   if(!text) { wishText.value=''; wishText.oninput(); wishText.focus(); return; }
-  const card=addCard({text});
-  spawnWishMeteor(card);
-  form.reset(); wishText.oninput(); modal.close();
-  notify('许愿流星已划过夜空');
+  wishText.readOnly=submit.disabled=true;
+  $('form button span').textContent='正在挂上…';
+  try {
+    const card=await publishCard({text});
+    spawnWishMeteor(card);
+    form.reset(); wishText.oninput();
+    if(!selected) modal.close();
+  } catch(error) { alert(uploadError(error)); }
+  finally {
+    wishText.readOnly=submit.disabled=false;
+    $('form button span').textContent='公开挂上心愿';
+  }
 };
-$('#photo').onclick=()=>$('#file').click();
+async function preparePhoto(file) {
+  if(!/^image\/(jpeg|png|webp|gif|bmp|avif)$/i.test(file.type)) throw Error();
+  const url=URL.createObjectURL(file);
+  try {
+    const img=await loadImage(url);
+    // Re-encode pixels only, leaving filenames and camera metadata on the device.
+    for(const side of [1280,960,640]) {
+      const ratio=min(1,side/max(img.naturalWidth,img.naturalHeight));
+      const canvas=createCanvas(max(1,Math.round(img.naturalWidth*ratio)),max(1,Math.round(img.naturalHeight*ratio)));
+      const ctx=canvas.getContext('2d');
+      ctx.fillStyle='#fff';
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(img,0,0,canvas.width,canvas.height);
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.82));
+      if(blob && blob.size<=524288) return blob;
+    }
+    throw Error();
+  } finally { URL.revokeObjectURL(url); }
+}
 $('#file').onchange=async event=>{
   const files=Array.from(event.target.files);
   event.target.value='';
-  for(const file of files) {
-    try {
-      if(!/^image\/(jpeg|png|webp|gif|bmp|avif)$/i.test(file.type)) throw Error();
-      const src=await new Promise((resolve,reject)=>{
-        const reader=new FileReader();
-        reader.onload=()=>resolve(reader.result);
-        reader.onerror=reject;
-        reader.readAsDataURL(file);
-      });
-      const image=new Image();
-      image.alt='星光相片';
-      image.src=src;
-      await image.decode();
-      addCard({image});
-    } catch { notify('无法读取相片，请选择其他图片'); }
-  }
+  if(!files.length || !confirm('公开挂上这 '+files.length+' 张照片吗？所有打开链接的人都可以查看和保存照片。')) return;
+  $('#photo').disabled=true;
+  try {
+    for(const [i,file] of files.entries()) {
+      notify('正在上传照片 '+(i+1)+' / '+files.length);
+      let photo;
+      try { photo=await preparePhoto(file); }
+      catch { alert('第 '+(i+1)+' 张照片无法读取，请换一张图片。'); continue; }
+      try { await publishCard({photo}); }
+      catch(error) { alert(uploadError(error)); break; }
+    }
+  } finally { $('#photo').disabled=false; }
 };
-
 function addCard(card) {
   const canvas=createCanvas(300,218), c=canvas.getContext('2d');
   c.fillStyle='#ffe4a9'; c.fillRect(0,0,300,218);
@@ -750,9 +871,8 @@ function addCard(card) {
   const el=document.createElement('button');
   el.setAttribute('aria-label',card.text||'预览相片');
   el.append(canvas);
-  el.onclick=()=>showDialog(card);
   $('#memories').append(el);
-  const i=cards.length, t=.32+((i*.38197+.26)%.61);
+  const i=nextCardSlot++, t=.32+((i*.38197+.26)%.61);
   const a=-yaw+(i%2?1:-1)*(.64+(i%4)*.16)+floor(i/4)*2.4;
   const r=radius(t)+.074;
   const home=[r*sin(a),level(t),r*cos(a)];
@@ -762,6 +882,7 @@ function addCard(card) {
   const z=Z*cp-Y*sp;
   const star=[X*cyaw-z*sy,Y*cp+Z*sp,X*sy+z*cyaw];
   const item={...card,canvas,el,home,shapes:[home,heartPoint(shapeRand),snowPoint(shapeRand)],star,seed:rand()};
+  el.onclick=()=>showDialog(item);
   cards.push(item);
   return item;
 }
@@ -1340,5 +1461,9 @@ function frame(now) {
 window.addEventListener('resize',resize);
 if(window.ResizeObserver) new ResizeObserver(()=>{ if(stage.clientWidth!==W || stage.clientHeight!==H) resize(); }).observe(stage);
 resize();
+syncCards();
+setInterval(syncCards,15000);
+window.addEventListener('online',syncCards);
+document.addEventListener('visibilitychange',syncCards);
 draw();
 requestAnimationFrame(frame);
